@@ -20,8 +20,9 @@ Foto dibaca di perangkat yang membukanya dan tidak dikirim ke mana pun. Nama dan
 | `index.html` | Tampilan halaman |
 | `app.js` | Kamera, pembaca foto, dan tombol-tombol |
 | `hitung.js` | Membaca teks struk dan menghitung pembagian |
-| `vendor/` | Pembaca tulisan dari gambar: model [PP-OCRv6 small](https://github.com/PaddlePaddle/PaddleOCR) (Apache 2.0) lewat [ppu-paddle-ocr](https://github.com/PT-Perkasa-Pilar-Utama/ppu-paddle-ocr) 6.12.0 (MIT) dan [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) 1.31.1 (MIT) |
+| `baca.js`, `kamus.js` | Menebak huruf buram dengan bantuan kamus kata menu. Salinannya sudah dibundel di `vendor/ocr-worker.js`; tambahan kata di sini baru berlaku setelah dibundel ulang |
+| `vendor/` | Pembaca tulisan dari gambar: model [PP-OCRv6 small dan medium](https://github.com/PaddlePaddle/PaddleOCR) (Apache 2.0) lewat [ppu-paddle-ocr](https://github.com/PT-Perkasa-Pilar-Utama/ppu-paddle-ocr) 6.12.0 (MIT) dan [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) 1.31.1 (MIT) |
 
-Pembaca struknya sekitar 44 MB dan diunduh sekali di tiap perangkat, saat pertama dipakai.
+Pembaca struknya sekitar 69 MB dan diunduh sekali di tiap perangkat, saat pertama dipakai.
 
-Pembacaan struk bisa salah, jadi cek harga sebelum menagih teman.
+Pembacaan struk bisa salah, jadi cek nama dan harga sebelum menagih teman.

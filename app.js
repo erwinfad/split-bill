@@ -245,20 +245,39 @@
 
   // ---------- Baca struk (PP-OCRv6) ----------
   // Cari kemiringan tulisan: pada sudut yang pas, baris tulisan dan sela kosongnya paling jelas terpisah.
-  function findTilt(src) {
-    const k = 560 / Math.max(src.width, src.height), w = Math.round(src.width * k), h = Math.round(src.height * k);
+  function survey(src, size) {
+    const k = size / Math.max(src.width, src.height), w = Math.round(src.width * k), h = Math.round(src.height * k);
     const c = el('canvas', { width: w, height: h }), x = c.getContext('2d', { willReadFrequently: true });
     x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, w, h);
-    const d = x.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h), I = new Float64Array((w + 1) * (h + 1));
+    const im = x.getImageData(0, 0, w, h), d = im.data, g = new Uint8Array(w * h), I = new Float64Array((w + 1) * (h + 1));
     for (let y = 0; y < h; y++) { let s = 0; for (let q = 0; q < w; q++) { const i = y * w + q; g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8; s += g[i]; I[(y + 1) * (w + 1) + q + 1] = I[y * (w + 1) + q + 1] + s; } }
-    const R = 9, mean = new Float32Array(w * h), hist = new Array(256).fill(0);
+    const R = Math.round(size / 62), mean = new Float32Array(w * h), hist = new Array(256).fill(0);
     for (let y = 0; y < h; y++) for (let q = 0; q < w; q++) {
       const a = Math.max(0, q - R), b = Math.min(w, q + R + 1), t = Math.max(0, y - R), u = Math.min(h, y + R + 1);
       const m = (I[u * (w + 1) + b] - I[t * (w + 1) + b] - I[u * (w + 1) + a] + I[t * (w + 1) + a]) / ((b - a) * (u - t));
       mean[y * w + q] = m; hist[m | 0]++;
     }
     let acc = 0, paper = 255;
-    for (; paper > 0; paper--) { acc += hist[paper]; if (acc > w * h * 0.12) break; }
+    for (; paper > 0; paper--) { acc += hist[paper]; if (acc > w * h * 0.04) break; }
+    return { c, x, im, g, mean, paper, w, h, k };
+  }
+  // Daerah kertas di foto, sebagai satu kotak.
+  function paperBox(src) {
+    const { mean, paper, w, h, k } = survey(src, 560), col = new Array(w).fill(0), row = new Array(h).fill(0);
+    for (let y = 0; y < h; y++) for (let q = 0; q < w; q++) if (mean[y * w + q] > paper * 0.75) { col[q]++; row[y]++; }
+    const span = (a, min) => { let i = 0, j = a.length - 1; while (i < j && a[i] < min) i++; while (j > i && a[j] < min) j--; return [i, j + 1]; };
+    const [x0, x1] = span(col, Math.max(...col) * 0.3), [y0, y1] = span(row, Math.max(...row) * 0.3);
+    return { x: x0 / k, y: y0 / k, w: (x1 - x0) / k, h: (y1 - y0) / k };
+  }
+  // Pertegas tinta terhadap kertas, supaya letak tulisan buram tetap ketemu.
+  function boost(src) {
+    const { c, x, im, g, mean, paper } = survey(src, Math.max(src.width, src.height));
+    for (let i = 0; i < g.length; i++) im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = mean[i] < paper * 0.6 ? 255 : Math.max(0, Math.min(255, 255 - (1 - g[i] / Math.max(mean[i], 1)) * 900));
+    x.putImageData(im, 0, 0);
+    return c;
+  }
+  function findTilt(src) {
+    const { g, mean, paper, w, h } = survey(src, 560);
     const xs = [], ys = [];
     for (let y = 2; y < h - 2; y++) for (let q = 2; q < w - 2; q++) { const i = y * w + q; if (mean[i] > paper * 0.68 && g[i] < mean[i] * 0.88) { xs.push(q); ys.push(y); } }
     if (xs.length < 150) return 0;
@@ -273,13 +292,14 @@
     return best;
   }
 
-  const BASE = new URL('vendor/', document.baseURI).href, STORE = 'split-bill-ocr-1';
-  const FILES = [['wasm', 'ort-wasm-simd-threaded.wasm', 14848852], ['det', 'model/det.onnx', 9880512], ['rec', 'model/rec.onnx', 21159378], ['dict', 'model/dict.txt', 74948]];
-  let engine = null, loaded = 0, onLoad = () => {};
+  const BASE = new URL('vendor/', document.baseURI).href, STORE = 'split-bill-ocr-2';
+  const FILES = [['wasm', 'ort-wasm-simd-threaded.wasm', 14848852], ['det', 'model/det.onnx', 4984213], ['quick', 'model/rec-small.onnx', 10636750], ['rec', 'model/rec-medium.onnx', 38338302], ['dict', 'model/dict.txt', 74948]];
+  let engine = null, loaded = 0, onLoad = () => {}, onRead = () => {};
+  if (window.caches) caches.delete('split-bill-ocr-1').catch(() => {}); // model versi lama
   async function getFile(path) {
     let store = null;
     try { store = await caches.open(STORE); const hit = await store.match(BASE + path); if (hit) return hit.arrayBuffer(); } catch (e) { store = null; }
-    const res = await fetch(BASE + path);
+    const res = await fetch(BASE + path + '?v=3');
     if (!res.ok) throw new Error(path + ' ' + res.status);
     const parts = [], rd = res.body.getReader();
     for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); loaded += value.length; onLoad(); }
@@ -287,58 +307,117 @@
     if (store) store.put(BASE + path, new Response(blob)).catch(() => {});
     return blob.arrayBuffer();
   }
+  function makeWorker() {
+    const w = new Worker(BASE + 'ocr-worker.js?v=3', { type: 'module' });
+    let n = 0, job = null;
+    w.onerror = e => { if (job) job.no(new Error(e.message || 'Pembaca struk berhenti')); job = null; };
+    w.onmessage = ({ data }) => {
+      if (!job) return;
+      if (data.progress) return job.step && job.step();
+      const j = job; job = null;
+      data.error ? j.no(new Error(data.error)) : j.ok(data);
+    };
+    return { stop: () => w.terminate(), call: (m, move, step) => new Promise((ok, no) => { m.id = ++n; job = { ok, no, step }; w.postMessage(m, move); }) };
+  }
   function getEngine() {
     if (!engine) {
       loaded = 0;
       engine = (async () => {
         const files = {};
         await Promise.all(FILES.map(async ([k, p]) => { files[k] = await getFile(p); }));
-        const w = new Worker(BASE + 'ocr-worker.js', { type: 'module' }), wait = new Map();
-        let n = 0;
-        const fail = e => { wait.forEach(q => q.no(new Error(e.message || 'Pembaca struk berhenti'))); wait.clear(); engine = null; w.terminate(); };
-        w.onerror = fail;
-        w.onmessage = ({ data }) => { const q = wait.get(data.id); wait.delete(data.id); if (q) data.error ? q.no(new Error(data.error)) : q.ok(data); };
-        const call = (m, move) => new Promise((ok, no) => { m.id = ++n; wait.set(m.id, { ok, no }); w.postMessage(m, move); });
-        try { await call({ type: 'init', base: BASE, files }, Object.values(files)); } catch (e) { w.terminate(); throw e; }
-        return async canvas => (await createImageBitmap(canvas).then(image => call({ type: 'read', image }, [image]))).boxes;
+        // Komputer dengan banyak inti membaca beberapa potongan sekaligus.
+        const cores = navigator.hardwareConcurrency || 2, count = phone ? 1 : Math.max(1, Math.min(3, cores >> 1));
+        const team = [];
+        for (let i = 0; i < count; i++) team.push(makeWorker());
+        const quit = () => { team.forEach(w => w.stop()); engine = null; };
+        try {
+          await Promise.all(team.map((w, i) => {
+            const own = {};
+            for (const k in files) own[k] = i < count - 1 ? files[k].slice(0) : files[k];
+            return w.call({ type: 'init', base: BASE, files: own }, Object.values(own));
+          }));
+        } catch (e) { quit(); throw e; }
+        const find = async c => { const image = await createImageBitmap(c); return (await team[0].call({ type: 'find', image }, [image])).boxes; };
+        return async (canvas, hard) => {
+          try {
+            let boxes = hard ? [] : await find(canvas);
+            if (hard || boxes.length < 5) {
+              // Terlalu buram untuk ditemukan sekaligus: tegaskan tintanya, cari di dua ukuran, lalu gabungkan.
+              const paper = paperBox(canvas), big = zoom(canvas, [paper], 2.5), small = zoom(canvas, [paper], 1.6), k = big.width / small.width;
+              const again = await find(boost(big));
+              const inside = (b, o) => { const x = b.x + b.w / 2, y = b.y + b.h / 2; return x > o.x && x < o.x + o.w && y > o.y + o.h * 0.25 && y < o.y + o.h * 0.75; };
+              (await find(boost(small))).forEach(b => {
+                const v = { x: b.x * k, y: b.y * k, w: b.w * k, h: b.h * k };
+                if (!again.some(o => inside(v, o) || inside(o, v))) again.push(v);
+              });
+              if (again.length > boxes.length) { boxes = again; canvas = big; }
+            }
+            const mid = () => boxes.map(b => b.h).sort((a, b) => a - b)[boxes.length >> 1] || 0;
+            // Tulisan kecil: potong ke bagian tulisannya dan perbesar, supaya baris yang rapat tidak menyatu.
+            if (!hard && boxes.length > 3 && mid() < 40) {
+              const big = zoom(canvas, boxes, Math.min(2.5, 56 / mid()));
+              const again = await find(big);
+              if (again.length >= boxes.length * 0.8) { boxes = again; canvas = big; }
+            }
+            // Kotak yang memuat dua baris dibelah.
+            const h = mid();
+            boxes = boxes.flatMap(b => b.h > h * 1.6 && b.h < h * 2.6 && b.w > b.h * 1.5
+              ? [{ ...b, h: b.h * 0.54 }, { ...b, y: b.y + b.h * 0.46, h: b.h * 0.54 }] : [b]);
+            let done = 0;
+            const step = () => onRead(++done / boxes.length);
+            const parts = await Promise.all(team.map(async (w, i) => {
+              const mine = boxes.filter((b, j) => j % count === i);
+              if (!mine.length) return [];
+              const image = await createImageBitmap(canvas);
+              return (await w.call({ type: 'read', image, boxes: mine }, [image], step)).boxes;
+            }));
+            return { boxes: parts.flat(), img: canvas };
+          } catch (e) { quit(); throw e; }
+        };
       })();
       engine.catch(() => { engine = null; });
     }
     return engine;
   }
 
+  // Potong foto ke daerah kotak-kotak tulisan, lalu perbesar.
+  function zoom(src, boxes, k) {
+    const pad = 30, x0 = Math.max(0, Math.min(...boxes.map(q => q.x)) - pad), y0 = Math.max(0, Math.min(...boxes.map(q => q.y)) - pad);
+    const w = Math.min(src.width, Math.max(...boxes.map(q => q.x + q.w)) + pad) - x0, h = Math.min(src.height, Math.max(...boxes.map(q => q.y + q.h)) + pad) - y0;
+    k = Math.min(k, 2000 / Math.max(w, h));
+    const c = el('canvas', { width: Math.round(w * k), height: Math.round(h * k) }), x = c.getContext('2d');
+    x.imageSmoothingQuality = 'high'; x.drawImage(src, x0, y0, w, h, 0, 0, c.width, c.height);
+    return c;
+  }
+
   async function readReceipt(canvas, alive) {
     const read = await getEngine();
     let best = null;
-    const attempt = async img => {
-      const boxes = await read(img);
+    const attempt = async (img, hard) => {
+      const got = await read(img, hard), boxes = got.boxes;
+      img = got.img;
       const flat = boxes.filter(b => b.w > b.h * 0.8 || b.text.length < 3);
-      const r = H.parseReceipt(H.joinRows(flat.map(b => ({ text: b.text, x0: b.x, x1: b.x + b.w, y: b.y + b.h / 2, h: b.h }))));
+      const r = H.parseReceipt(H.joinRows(flat.map(b => ({ text: b.text, x0: b.x, x1: b.x + b.w, y: b.y + b.h / 2, h: b.h * 0.6 }))));
       r.boxes = boxes; r.img = img;
+      r.score -= Math.min(20, r.items.filter(i => /^Pesanan \d+$/.test(i.name)).length * 5); // nama yang belum terbaca
       r.sure = boxes.reduce((a, b) => a + b.conf * b.text.length, 0) / (boxes.reduce((a, b) => a + b.text.length, 0) || 1);
       if (!best || r.score > best.score) best = r;
       return r;
     };
     const straight = c => { const t = findTilt(c); return Math.abs(t) >= 0.5 ? rotate(c, -t) : c; };
-    const first = await attempt(straight(canvas));
+    // Buang meja atau latar di sekitar kertas, supaya pembacaan lebih cepat dan tidak terkecoh.
+    const paperOnly = c => { const b = paperBox(c), part = b.w * b.h / (c.width * c.height); return part > 0.08 && part < 0.8 ? zoom(c, [b], 1) : null; };
+    const flat = straight(canvas), cut = paperOnly(flat), first = await attempt(cut || flat);
     if (best.score >= 200 || !alive()) return best;
 
     // Foto rebah atau terbalik: coba arah lain.
     const long = first.boxes.filter(b => b.text.length > 3), tall = long.filter(b => b.h > b.w * 1.5).length > long.length / 2;
-    if (long.length > 2 && (tall || first.sure < 0.75)) {
-      for (const deg of tall ? [90, 270] : [180]) { await attempt(straight(rotate(canvas, deg))); if (best.score >= 200 || !alive()) return best; }
+    if (long.length > 2 && (tall || first.sure < 0.88)) {
+      for (const deg of tall ? [90, 270] : [180]) { const turned = rotate(canvas, deg); (await attempt(straight(turned))).sideways = turned; if (best.score >= 200 || !alive()) return best; }
     }
-    // Struk kecil di foto: potong ke bagian tulisannya saja, lalu perbesar.
-    const b = best.boxes.filter(q => q.conf > 0.7);
-    if (b.length > 3) {
-      const src = best.img, pad = 30;
-      const x0 = Math.max(0, Math.min(...b.map(q => q.x)) - pad), y0 = Math.max(0, Math.min(...b.map(q => q.y)) - pad);
-      const x1 = Math.min(src.width, Math.max(...b.map(q => q.x + q.w)) + pad), y1 = Math.min(src.height, Math.max(...b.map(q => q.y + q.h)) + pad);
-      const k = Math.min(3, 2200 / Math.max(x1 - x0, y1 - y0));
-      const c = el('canvas', { width: Math.round((x1 - x0) * k), height: Math.round((y1 - y0) * k) }), x = c.getContext('2d');
-      x.imageSmoothingQuality = 'high'; x.drawImage(src, x0, y0, x1 - x0, y1 - y0, 0, 0, c.width, c.height);
-      await attempt(c);
-    }
+    // Masih belum cocok: potong ke kertasnya saja, pertegas tintanya, lalu cari lagi.
+    await attempt(straight(best.sideways || canvas), true);
+    if (cut && best.score < 100 && alive()) await attempt(flat);
     return best;
   }
 
@@ -361,6 +440,7 @@
       ready = true;
       if (!alive()) return;
       $('stat').textContent = 'Membaca struk…'; $('bar').removeAttribute('value');
+      onRead = v => { if (alive()) $('bar').value = v; };
       const r = await readReceipt(c, alive);
       if (!alive() || !r) return;
       if (r.img) { p.width = r.img.width; p.height = r.img.height; p.getContext('2d').drawImage(r.img, 0, 0); }

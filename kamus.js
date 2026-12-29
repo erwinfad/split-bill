@@ -1,0 +1,27 @@
+// Kata yang sering muncul di menu dan struk. Dipakai untuk menebak huruf yang buram, bukan untuk membatasi nama.
+(function (root) {
+  'use strict';
+  const WORDS = `
+nasi goreng bakar putih merah uduk kuning liwet kebuli biryani mandhi rames campur pecel gudeg padang lemak timbel tim bakar gila kampung spesial special biasa komplit lengkap jumbo besar kecil sedang mini
+mie mi bihun kwetiau kwetiaw soun misoa ramen udon soba spaghetti pasta lasagna fettuccine carbonara bolognese aglio olio penne macaroni indomie ayam goreng rebus kuah siram kering basah godog jawa aceh tektek
+ayam bebek sapi kambing ikan udang cumi kepiting kerang daging babat iga buntut kikil paru usus hati ampela ceker sayap dada paha kulit telur telor dadar ceplok asin puyuh lele nila gurame gurami bawal kakap tongkol tuna salmon bandeng teri patin dori kerapu tenggiri belut lobster
+geprek penyet kremes krispi crispy kriuk rica balado rendang gulai gule kari opor semur dendeng empal gepuk serundeng betutu taliwang kecap mentega saus sauce padang tiram asam manis pedas gurih panggang bacem tepung lada hitam garam cabe cabai ijo hijau merah matah terasi sambal sambel bawang korek dabu bumbu rempah madu lalapan lalap
+soto sop sup rawon bakso baso bakwan malang urat halus tahu tempe mendoan pangsit siomay siomai batagor cilok cimol cireng seblak pempek lenjer kapal selam tekwan model lontong ketupat ketoprak gado karedok lotek rujak asinan sayur lodeh asem bening bayam kangkung cah capcay capcai tumis buncis brokoli toge tauge terong labu jagung perkedel kentang kerupuk krupuk emping rempeyek peyek keripik acar
+betawi madura lamongan kudus bandung surabaya semarang solo jogja banjar medan makassar manado bali lombok sunda minang palembang cirebon bogor garut jakarta coto konro sate satay lilit maranggi buntel klatak tongseng tengkleng gulai kepala martabak terang bulan roti prata canai murtabak
+bubur kacang ketan hitam sumsum candil biji salak kolak cendol dawet cincau es campur teler doger kelapa muda jeruk teh tawar manis anget hangat panas dingin tubruk kopi susu gula aren tarik hitam jahe wedang uwuh sekoteng bajigur bandrek beras kencur tebu soda gembira sirup syrup buah jus juice alpukat mangga jambu melon semangka stroberi strawberry nanas sirsak wortel tomat apel anggur pisang durian nangka leci lychee lemon lime markisa naga pepaya kurma yakult air mineral botol gelas galon aqua
+botol sosro pucuk fanta sprite coca cola coke pepsi zero diet tonic sparkling water still beer bintang heineken milo ovaltine teh
+coffee espresso americano latte cappuccino cappucino macchiato mocha caramel vanilla hazelnut affogato piccolo flat white black brew cold drip filter manual pour over single double shot extra decaf iced ice hot tea green black earl grey jasmine chamomile oolong thai matcha taro red velvet chocolate choco coklat cokelat chai milk oat almond soy fresh cream whipped foam cheese boba bubble pearl jelly pudding grass brown sugar less normal regular large medium small upsize smoothie milkshake frappe frappuccino blend signature original classic
+roti bakar tawar bread toast sandwich croissant danish pastry bun donut doughnut muffin brownies brownie cake cheesecake tiramisu waffle pancake crepe cookies cookie scone bagel baguette focaccia garlic butter keju susu selai kacang meses pie puff eclair macaron choux tart
+burger beef chicken fish cheeseburger double patty fries french wedges potato mashed onion rings nugget nuggets wings popcorn strips fillet katsu karaage teriyaki yakiniku bulgogi kimchi bibimbap tteokbokki japchae topokki ramyeon sushi sashimi roll maki nigiri tempura gyoza takoyaki okonomiyaki donburi curry rice bowl hainan hainanese dimsum hakau lumpia ebi shrimp prawn squid calamari crab lamb steak sirloin tenderloin ribeye rib ribs grilled fried steamed roasted roast smoked spicy sweet sour salt pepper mushroom truffle salad caesar soup tom yum yam pad thai green papaya sausage sosis ham bacon smoked egg eggs benedict scrambled omelette omelet breakfast brunch platter combo set paket package promo hemat family couple kids meal menu
+pizza margherita pepperoni hawaiian mozzarella parmesan cheddar quarto formaggi meatball meatballs tomato basil pesto kebab shawarma falafel hummus nachos taco tacos burrito quesadilla
+gorengan bakwan pisang molen ubi singkong tape combro misro risol risoles pastel lemper arem kue lapis klepon onde nagasari dadar gulung lumpur serabi bika ambon bolu dodol wajik geplak
+topping tambah tambahan add extra level pedas mild tidak tanpa sedikit banyak porsi portion half full pcs cup glass bottle can kaleng sachet pack box bungkus take away dine in delivery
+tulang lunak suwir cincang slice sliced filet boneless skin tulang rangu kering kentang balado orek ikan asin peda jambal roa cakalang petai pete jengkol daun singkong pepaya nangka krecek areh santan
+wagyu saikoro shabu suki sukiyaki tofu tahu gejrot sumedang isi walik crispy bulat petis tek siram campur gimbal
+rokok marlboro sampoerna mild gudang garam surya djarum super filter tisu tissue plastik kantong bag
+subtotal total pajak service charge servis diskon discount tunai kembali kembalian pembulatan rounding grand tax cash change
+with and dan the of dengan from
+`.trim().split(/\s+/);
+  const list = Array.from(new Set(WORDS));
+  if (typeof module !== 'undefined' && module.exports) module.exports = list; else root.KAMUS = list;
+})(typeof self !== 'undefined' ? self : this);

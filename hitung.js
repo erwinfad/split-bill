@@ -133,25 +133,29 @@
   function parseReceipt(text) {
     const r = { items: [], subtotal: 0, discount: 0, service: 0, tax: 0, other: 0, total: 0, taxIncluded: false };
     const totals = [];
-    let pending = '', ended = false, sawSub = false, hintIncl = false;
+    const SECTION = /^\W*(makanan|minuman|foods?|drinks?|beverages?|desserts?|snacks?|dine\s?in|take\s?away|bungkus|notes?|catatan)\b/i;
+    let pending = '', inline = false, ended = false, sawSub = false, hintIncl = false;
 
     String(text).split(/\r?\n/).forEach(rawLine => {
       const line = rawLine.replace(/[‘’`´]/g, "'").replace(/[—–]/g, '-').replace(/：/g, ':').replace(/，/g, ',').replace(/（/g, '(').replace(/）/g, ')')
-        .replace(/[\u3000-\u9fff\uff00-\uffef]/g, ' ').replace(/(^|\s)[lI|]\s?([x×])(?=\s)/g, '$11$2').replace(/(\d) ?([.,]) ?(?=\d{3}(\D|$))/g, '$1$2').replace(/\s+/g, ' ').trim();
+        .replace(/[\u3000-\u9fff\uff00-\uffef]/g, ' ').replace(/^[lI|]\s+(?=[A-Za-z]{2})/, '1 ').replace(/(^|\s)[lI|]\s?([x×])(?=\s)/g, '$11$2').replace(/(\d) ?([.,]) ?(?=\d{3}(\D|$))/g, '$1$2').replace(/\s+/g, ' ').trim();
       if (!line) return;
       if (RE.tax.test(line) && RE.incl.test(line)) hintIncl = true;
       let p = parseLine(line);
       const small = !p && RE.other.test(line) && line.match(/([-(])?\s*(?:rp\.?)?\s*([-(])?(\d{1,2})\)?$/i);
       if (small) p = { value: +small[3], neg: !!(small[1] || small[2]), rest: line.slice(0, small.index).trim(), grouped: true };
       if (!p || !p.value) {
-        pending = letters(line) >= 3 && !RE.skip.test(line) && !RE.pay.test(line) && !/^[^a-z]*(item|qty|harga|menu)\b/i.test(line) ? line : '';
+        if (/([A-Za-z=_-])\1{2,}/.test(line)) { pending = ''; return; } // garis pemisah
+        pending = letters(line) >= 3 && !RE.skip.test(line) && !RE.pay.test(line) && !RE.count.test(line) && !RE.total.test(line) && !RE.tax.test(line) && !RE.subtotal.test(line) && !/^[^a-z]*(item|qty|harga|menu)\b/i.test(line) ? line : '';
         return;
       }
-      const label = p.rest, prev = pending;
+      const label = p.rest;
+      const prev = pending;
       pending = '';
       const isTotal = RE.total.test(label);
 
       if (RE.count.test(label)) { if (p.grouped && r.items.length) { totals.push({ v: p.value }); ended = true; } return; }
+      if (inline && prev && r.items.length && !ended && !sawSub && !SECTION.test(prev) && (isTotal || RE.subtotal.test(label))) r.items[r.items.length - 1].name += ' ' + cleanName(prev);
       if (RE.subtotal.test(label)) { r.subtotal = p.value; sawSub = true; return; }
       if (isTotal && RE.excl.test(label)) { r.subtotal = p.value; sawSub = true; return; }
       if (isTotal && RE.incl.test(label)) { totals.push({ v: p.value, grand: true }); ended = true; return; }
@@ -179,8 +183,15 @@
         if (qty === 1) qty = +m[1] || 1;
         rest = rest.slice(m[0].length);
       }
-      let name = cleanName(rest), own = letters(name) >= 2;
-      const last = r.items[r.items.length - 1];
+      let name = cleanName(rest);
+      const own = letters(name) >= 2, last = r.items[r.items.length - 1];
+      // Nama panjang yang terpotong ke dua baris disatukan lagi.
+      if (own && prev && !SECTION.test(prev)) {
+        const head = prev.match(/^\W*(\d{1,2})\s*[x×]?\s+(?=[A-Za-z])(.*)$/i);
+        if (head && !/^\W*\d/.test(label)) { name = cleanName(head[2]) + ' ' + name; if (qty === 1) qty = +head[1] || 1; }
+        else if (last && inline) last.name += ' ' + cleanName(prev);
+      }
+      inline = own;
       if (!own) {
         if (prev) name = cleanName(prev);
         else {
