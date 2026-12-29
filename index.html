@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Split Bill</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Foto struknya, tandai siapa pesan apa, lalu pajak dan servis terbagi proporsional. Tanpa login.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%230a6b4c' d='M5 2h22v28l-4-3-3.500 3-3.500-3-3.500 3L9 27l-4 3z'/%3E%3Cpath stroke='%23fff' stroke-width='2.500' d='M10 10h12M10 16h12'/%3E%3C/svg%3E">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#dfe9e2,#101a16);--ink:light-dark(#12241d,#e4f0e9);--soft:light-dark(#4b6157,#9db5aa);--card:light-dark(#fff,#1a2722);--line:light-dark(#c9d6ce,#33463e);--act:light-dark(#0a6b4c,#4fd1a1);--on:light-dark(#fff,#06221a);--warn:light-dark(#9a3412,#ffb088);--warnbg:light-dark(#fff0e6,#3a2318)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,sans-serif;overflow-x:clip}
+main{max-width:720px;margin:auto;padding:28px 16px 56px}
+h1{font-size:clamp(34px,7vw,48px);line-height:1.05;margin:0 0 6px;font-weight:800;letter-spacing:-.02em}
+h2{font-size:22px;line-height:1.25;margin:0 0 12px}
+p{margin:0 0 14px}
+.soft{color:var(--soft);font-size:15px}
+section{background:var(--card);border-radius:16px;padding:20px;margin-top:16px}
+button,.btn{font:inherit;font-weight:650;min-height:48px;padding:10px 18px;border-radius:10px;border:2px solid var(--act);background:var(--act);color:var(--on);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;text-align:center}
+.alt{background:transparent;color:var(--act)}
+.txt{border:0;background:none;color:var(--act);min-height:44px;padding:4px 8px;text-decoration:underline;text-underline-offset:3px;font-size:15px}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible,.btn:focus-within{outline:3px solid #3b82f6;outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.btn input{position:absolute;opacity:0;width:1px;height:1px}
+input[type=text]{font:inherit;width:100%;min-height:46px;padding:8px 12px;border:1.5px solid var(--line);border-radius:10px;background:transparent;color:inherit}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+#cam{position:relative;margin-top:14px}
+#cam video,#prev{display:block;width:100%;max-height:62vh;object-fit:contain;background:#0b1310;border-radius:12px}
+#prev{max-height:300px;margin-top:14px}
+progress{width:100%;height:10px;accent-color:var(--act)}
+.note{background:var(--warnbg);color:var(--warn);border-radius:10px;padding:12px 14px;margin:14px 0 0;font-weight:550}
+#people{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px;padding:0;list-style:none}
+#people li{display:flex;align-items:center;border:1.5px solid var(--line);border-radius:10px;padding-left:4px}
+#people input{border:0;width:8.5em;min-height:44px;padding:4px 8px}
+.x{border:0;background:none;color:var(--soft);min-height:44px;width:44px;padding:0;font-size:22px;font-weight:400}
+form{display:flex;gap:10px}
+form input{flex:1}
+.item{border-top:1px solid var(--line);padding:14px 0}
+.item:first-child{border-top:0;padding-top:0}
+.top{display:grid;grid-template-columns:minmax(0,1fr) 7.6em 44px;gap:8px;align-items:center}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+.chip{min-height:44px;padding:6px 14px;font-size:15px;border:1.5px solid var(--line);background:transparent;color:var(--ink);font-weight:550;max-width:100%;overflow-wrap:anywhere}
+.chip[aria-pressed=true]{background:var(--act);border-color:var(--act);color:var(--on)}
+.fees{display:grid;grid-template-columns:minmax(0,1fr) 9em;gap:10px 14px;align-items:center;border-top:1px solid var(--line);padding-top:16px;margin-top:6px}
+.fees output{font-variant-numeric:tabular-nums;text-align:right;font-weight:700;padding-right:12px}
+.chk{grid-column:1/-1;display:flex;gap:10px;align-items:center;min-height:44px}
+.chk input{width:22px;height:22px;accent-color:var(--act)}
+.bill{border-top:1px solid var(--line);padding:16px 0}
+.bill:first-child{border:0;padding-top:0}
+.bill h3{margin:0;font-size:20px;display:flex;justify-content:space-between;gap:12px;overflow-wrap:anywhere}
+.bill h3 b,.bill dd{font-variant-numeric:tabular-nums;white-space:nowrap}
+.bill dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px;margin:8px 0 0;font-size:15px;color:var(--soft)}
+.bill dt{overflow-wrap:anywhere}.bill dd{margin:0;text-align:right}
+.sum{display:flex;justify-content:space-between;border-top:2px solid var(--ink);padding-top:12px;font-weight:800;font-size:20px;font-variant-numeric:tabular-nums}
+footer{margin-top:22px;font-size:15px;color:var(--soft)}
+@media(max-width:480px){.top{grid-template-columns:minmax(0,1fr) 44px}.top .num{grid-row:2}#people input{width:5.4em}}
+</style>
+</head>
+<body>
+<main>
+<h1>Split Bill</h1>
+<p>Foto struknya, tandai siapa pesan apa. Pajak dan servis ikut terbagi sesuai besar pesanan.</p>
+
+<section aria-labelledby="h-struk">
+  <h2 id="h-struk">Foto struk</h2>
+  <div class="row" id="pickers">
+    <button id="open">Buka kamera</button>
+    <label class="btn alt">Pilih gambar struk<input id="file" type="file" accept="image/*"></label>
+  </div>
+  <div id="cam" hidden>
+    <video id="video" playsinline muted></video>
+    <div class="row" style="margin-top:12px">
+      <button id="snap">Ambil foto</button>
+      <button id="close" class="alt">Tutup kamera</button>
+    </div>
+    <p class="soft" style="margin:12px 0 0">Ratakan struk, cari tempat terang, dan penuhi layar dengan tulisannya.</p>
+  </div>
+  <canvas id="prev" role="img" aria-label="Foto struk" hidden></canvas>
+  <div id="after" class="row" style="margin-top:12px" hidden>
+    <button id="turn" class="alt">Putar 90° dan baca lagi</button>
+  </div>
+  <div id="busy" style="margin-top:14px" hidden>
+    <p id="stat" class="soft" style="margin:0 0 6px" role="status"></p>
+    <progress id="bar" max="1" value="0" aria-label="Kemajuan membaca struk"></progress>
+  </div>
+  <p id="msg" class="note" role="alert" hidden></p>
+</section>
+
+<section aria-labelledby="h-orang">
+  <h2 id="h-orang">Siapa saja yang bayar?</h2>
+  <ul id="people"></ul>
+  <form id="addp"><input id="pname" type="text" maxlength="30" placeholder="Nama orang" aria-label="Nama orang" autocomplete="off"><button>Tambah</button></form>
+</section>
+
+<section aria-labelledby="h-pesan">
+  <h2 id="h-pesan">Pesanan</h2>
+  <p id="hint" class="soft"></p>
+  <div id="items"></div>
+  <div class="row" style="margin:4px 0 14px">
+    <button id="addi" class="alt">Tambah pesanan</button>
+    <button id="even" class="txt">Bagi rata semua</button>
+  </div>
+  <div class="fees">
+    <span>Subtotal</span><output id="o-sub"></output>
+    <label for="f-discount">Diskon</label><input id="f-discount" class="num" type="text" placeholder="0" autocomplete="off">
+    <label for="f-service">Servis</label><input id="f-service" class="num" type="text" placeholder="0 atau 5%" autocomplete="off">
+    <label for="f-tax">Pajak (PB1/PPN)</label><input id="f-tax" class="num" type="text" placeholder="0 atau 10%" autocomplete="off">
+    <label class="chk"><input id="f-incl" type="checkbox">Pajak sudah termasuk di harga pesanan</label>
+    <label for="f-other">Biaya lain atau pembulatan</label><input id="f-other" class="num" type="text" placeholder="0" autocomplete="off">
+    <label for="f-total">Total di struk <span class="soft">(untuk dicocokkan)</span></label><input id="f-total" class="num" type="text" placeholder="0" autocomplete="off">
+  </div>
+  <p id="check" class="note" role="status" hidden></p>
+</section>
+
+<section aria-labelledby="h-hasil">
+  <h2 id="h-hasil">Yang harus dibayar</h2>
+  <div id="bills"></div>
+  <div class="sum"><span>Total</span><span id="o-total"></span></div>
+  <div class="row" style="margin-top:18px">
+    <a id="wa" class="btn" target="_blank" rel="noopener">Kirim ke WhatsApp</a>
+    <button id="copy" class="alt">Salin hasil</button>
+    <button id="reset" class="txt">Mulai baru</button>
+  </div>
+</section>
+
+<footer>Foto struk dibaca di perangkat ini dan tidak dikirim ke mana pun. Nama dan pesanan hanya tersimpan di browser ini.</footer>
+</main>
+<script src="hitung.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
