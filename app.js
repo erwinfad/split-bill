@@ -399,6 +399,7 @@
       const flat = boxes.filter(b => b.w > b.h * 0.8 || b.text.length < 3);
       const r = H.parseReceipt(H.joinRows(flat.map(b => ({ text: b.text, x0: b.x, x1: b.x + b.w, y: b.y + b.h / 2, h: b.h * 0.6 }))));
       r.boxes = boxes; r.img = img;
+      r.fits = r.score >= 200;
       r.score -= Math.min(20, r.items.filter(i => /^Pesanan \d+$/.test(i.name)).length * 5); // nama yang belum terbaca
       r.sure = boxes.reduce((a, b) => a + b.conf * b.text.length, 0) / (boxes.reduce((a, b) => a + b.text.length, 0) || 1);
       if (!best || r.score > best.score) best = r;
@@ -452,7 +453,8 @@
         FEES.forEach(f => { st[f] = plain(r[f]); });
         st.taxIncluded = r.taxIncluded;
         render();
-        if (r.score >= 200) say(r.items.length + ' pesanan terbaca dan jumlahnya cocok dengan total di struk.', true);
+        if (r.fits && r.score < 200) say('Jumlahnya cocok dengan total di struk, tapi ada nama pesanan yang tidak terbaca. Isi namanya di bawah.');
+        else if (r.fits) say(r.items.length + ' pesanan terbaca dan jumlahnya cocok dengan total di struk.', true);
         else say(r.items.length + ' pesanan terbaca, tapi jumlahnya belum cocok dengan struk. Cek nama dan harganya di bawah, atau foto ulang lebih dekat.');
       }
     } catch (e) {
