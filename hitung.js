@@ -136,7 +136,8 @@
     let pending = '', ended = false, sawSub = false, hintIncl = false;
 
     String(text).split(/\r?\n/).forEach(rawLine => {
-      const line = rawLine.replace(/[‘’`´]/g, "'").replace(/[—–]/g, '-').replace(/\s+/g, ' ').trim();
+      const line = rawLine.replace(/[‘’`´]/g, "'").replace(/[—–]/g, '-').replace(/：/g, ':').replace(/，/g, ',').replace(/（/g, '(').replace(/）/g, ')')
+        .replace(/[\u3000-\u9fff\uff00-\uffef]/g, ' ').replace(/(^|\s)[lI|]\s?([x×])(?=\s)/g, '$11$2').replace(/(\d) ?([.,]) ?(?=\d{3}(\D|$))/g, '$1$2').replace(/\s+/g, ' ').trim();
       if (!line) return;
       if (RE.tax.test(line) && RE.incl.test(line)) hintIncl = true;
       let p = parseLine(line);
@@ -150,7 +151,7 @@
       pending = '';
       const isTotal = RE.total.test(label);
 
-      if (RE.count.test(label)) return;
+      if (RE.count.test(label)) { if (p.grouped && r.items.length) { totals.push({ v: p.value }); ended = true; } return; }
       if (RE.subtotal.test(label)) { r.subtotal = p.value; sawSub = true; return; }
       if (isTotal && RE.excl.test(label)) { r.subtotal = p.value; sawSub = true; return; }
       if (isTotal && RE.incl.test(label)) { totals.push({ v: p.value, grand: true }); ended = true; return; }
@@ -169,7 +170,7 @@
       if ((m = rest.match(new RegExp('(?:^|\\s|[x@*])((?:rp\\.?\\s*)?' + GROUPED + '|\\d{4,7})\\s*$', 'i'))) && (/[.,]/.test(m[1]) || p.value % +m[1].replace(/\D/g, '') === 0)) {
         unit = money(m[1].replace(/rp\.?/i, '')); rest = rest.slice(0, rest.length - m[1].length).trim();
       }
-      if ((m = rest.match(/(?:^|\s)(\d{1,3})\s*(?:pcs|porsi|pc)?\s*([x×@*]*)\s*@?$/i)) && (m[2] || unit || !letters(rest) || /@$/.test(rest))) {
+      if ((m = rest.match(/(?:^|\s)(\d{1,3})\s*(?:pcs|porsi|pc)?\s*([x×@*]*)\s*@?$/i)) && (m[2] || (unit && m[1] * unit === p.value) || !letters(rest) || /@$/.test(rest))) {
         qty = +m[1] || 1; times = !!m[2]; rest = rest.slice(0, m.index).trim();
       } else if ((m = rest.match(/(?:^|\s)[x×]\s?(\d{1,2})$/i))) {
         qty = +m[1] || 1; rest = rest.slice(0, m.index).trim();
@@ -185,12 +186,14 @@
         else {
           // Baris rincian "2 x 25.000" di bawah pesanan yang harganya sudah terbaca.
           if (last && qty > 1 && last.price === qty * p.value) { last.qty = qty; last.alt = 0; return; }
-          if (last && times) return;
+          if (last && times) { if (last.qty === 1 && last.price > p.value && last.price % p.value === 0 && last.price / p.value < 100) last.qty = last.price / p.value; return; }
           name = 'Pesanan ' + (r.items.length + 1);
         }
         const lead = name.match(/^(\d{1,2})\s*[x×]?\s+(?=[A-Za-z])/i);
         if (lead) { if (qty === 1) qty = +lead[1] || 1; name = name.slice(lead[0].length); }
       }
+      // Jumlah porsi bisa dihitung dari harga total dibagi harga satuan.
+      if (unit && qty === 1 && p.value > unit && p.value % unit === 0 && p.value / unit < 100) qty = p.value / unit;
       let price = p.value, alt = 0;
       if (!unit && times && qty > 1) {
         if (own) alt = p.value * qty; else { price = p.value * qty; alt = p.value; }

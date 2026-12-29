@@ -64,7 +64,8 @@
         };
         chips.append(s);
       }
-      return el('div', { className: 'item' }, el('div', { className: 'top' }, name, price, x), chips);
+      const qty = el('span', { className: 'qty soft', textContent: it.qty > 1 ? it.qty + ' porsi' : '' });
+      return el('div', { className: 'item' }, el('div', { className: 'top' }, name, qty, price, x), chips);
     }));
   }
 
@@ -88,8 +89,10 @@
     if (!rows.length) rows.push(el('p', { className: 'soft', textContent: 'Isi nama dan pesanan, hasilnya muncul di sini.' }));
     $('bills').replaceChildren(...rows);
     const want = H.parseAmount(st.total), diff = r.total - want;
-    $('check').hidden = !want || !diff;
-    if (want && diff) $('check').textContent = 'Hitungan ' + rp(r.total) + ', tapi total di struk ' + rp(want) + ' (' + (diff > 0 ? 'lebih ' : 'kurang ') + rp(Math.abs(diff)) + '). Cek lagi harga, pajak, atau pesanan yang salah terbaca.';
+    $('check').hidden = !want || !r.subtotal;
+    $('check').classList.toggle('good', !diff);
+    if (!diff) $('check').textContent = 'Cocok dengan total di struk.';
+    else $('check').textContent = 'Hitungan ' + rp(r.total) + ', tapi total di struk ' + rp(want) + ' (' + (diff > 0 ? 'lebih ' : 'kurang ') + rp(Math.abs(diff)) + '). Cek lagi harga, pajak, atau pesanan yang salah terbaca.';
     const can = r.total > 0 && st.people.length > 0;
     $('copy').disabled = !can; $('wa').hidden = !can;
     $('wa').href = 'https://wa.me/?text=' + encodeURIComponent(summary(r));
@@ -152,36 +155,69 @@
 
   // ---------- Kamera ----------
   let stream = null, photo = null, job = 0;
-  const say = t => { $('msg').textContent = t; $('msg').hidden = !t; };
-  function closeCam() {
-    if (stream) stream.getTracks().forEach(t => t.stop());
-    stream = null; $('video').srcObject = null; $('cam').hidden = true; $('pickers').hidden = false;
+  const phone = matchMedia('(pointer: coarse)').matches;
+  const say = (t, good) => { $('msg').textContent = t; $('msg').hidden = !t; $('msg').classList.toggle('good', !!good); };
+  function stopStream() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; $('video').srcObject = null; }
+  function closeCam() { stopStream(); $('cam').hidden = true; $('pickers').hidden = false; }
+  async function startCam(deviceId) {
+    stopStream();
+    const video = { width: { ideal: 3840 }, height: { ideal: 2160 } };
+    if (deviceId) video.deviceId = { exact: deviceId }; else video.facingMode = { ideal: 'environment' };
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video });
+    $('video').srcObject = stream; $('cam').hidden = false; $('pickers').hidden = true;
+    await $('video').play();
+    const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    const now = stream.getVideoTracks()[0].getSettings().deviceId;
+    $('cams').replaceChildren(...cams.map((d, i) => el('option', { value: d.deviceId, textContent: d.label || 'Kamera ' + (i + 1), selected: d.deviceId === now })));
+    $('cams').hidden = cams.length < 2;
+  }
+  function camError(e) {
+    closeCam();
+    say(e.name === 'NotAllowedError' ? 'Izin kamera ditolak. Izinkan kamera untuk situs ini di pengaturan browser, atau pakai "Pilih gambar struk".'
+      : e.name === 'NotFoundError' ? 'Tidak ada kamera di perangkat ini. Pakai "Pilih gambar struk".'
+      : 'Kamera gagal dibuka. Mungkin sedang dipakai aplikasi lain. Tutup dulu aplikasinya, atau pakai "Pilih gambar struk".');
   }
   $('open').onclick = async () => {
     say('');
+    getEngine().catch(() => {}); // unduh pembaca sambil struk diarahkan
+    // Di HP, aplikasi kamera bawaan jauh lebih tajam daripada video di halaman web.
+    if (phone) return $('shot').click();
     if (!navigator.mediaDevices) return say('Kamera tidak bisa dibuka di browser ini. Pakai "Pilih gambar struk".');
     $('open').disabled = true;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1440 } } });
-      $('video').srcObject = stream; $('cam').hidden = false; $('pickers').hidden = true;
-      await $('video').play();
-    } catch (e) {
-      closeCam();
-      say(e.name === 'NotAllowedError' ? 'Izin kamera ditolak. Izinkan kamera untuk situs ini di pengaturan browser, atau pakai "Pilih gambar struk".'
-        : e.name === 'NotFoundError' ? 'Tidak ada kamera di perangkat ini. Pakai "Pilih gambar struk".'
-        : 'Kamera gagal dibuka. Mungkin sedang dipakai aplikasi lain. Tutup dulu aplikasinya, atau pakai "Pilih gambar struk".');
-    }
+    try { await startCam(); } catch (e) { camError(e); }
     $('open').disabled = false;
   };
+  $('cams').onchange = async e => { try { await startCam(e.target.value); } catch (err) { camError(err); } };
   $('close').onclick = closeCam;
   addEventListener('pagehide', closeCam);
-  $('snap').onclick = () => {
+
+  // Ambil beberapa gambar berturut-turut, lalu pakai yang paling tajam.
+  function sharpness(c) {
+    const w = 480, h = Math.round(c.height * w / c.width), t = el('canvas', { width: w, height: h }), x = t.getContext('2d', { willReadFrequently: true });
+    x.drawImage(c, 0, 0, w, h);
+    const d = x.getImageData(0, 0, w, h).data;
+    let s = 0;
+    for (let y = 1; y < h - 1; y++) for (let q = 1; q < w - 1; q++) {
+      const i = (y * w + q) * 4 + 1, v = 4 * d[i] - d[i - 4] - d[i + 4] - d[i - w * 4] - d[i + w * 4];
+      s += v * v;
+    }
+    return s;
+  }
+  $('snap').onclick = async () => {
     const v = $('video');
     if (!v.videoWidth) return;
-    const c = toCanvas(v, v.videoWidth, v.videoHeight);
-    closeCam(); usePhoto(c);
+    $('snap').disabled = true;
+    let best = null, top = -1;
+    for (let i = 0; i < 5 && stream; i++) {
+      const c = toCanvas(v, v.videoWidth, v.videoHeight), s = sharpness(c);
+      if (s > top) { top = s; best = c; }
+      await new Promise(r => setTimeout(r, 90));
+    }
+    $('snap').disabled = false;
+    if (!stream || !best) return;
+    closeCam(); usePhoto(best);
   };
-  $('file').onchange = async e => {
+  $('file').onchange = $('shot').onchange = async e => {
     const f = e.target.files[0]; e.target.value = '';
     if (!f) return;
     say('');
@@ -192,85 +228,116 @@
     } catch (err) { say('Gambar ini tidak bisa dibuka. Coba format JPG atau PNG.'); }
     URL.revokeObjectURL(url);
   };
-  $('turn').onclick = () => {
-    if (!photo) return;
-    const c = el('canvas', { width: photo.height, height: photo.width }), x = c.getContext('2d');
-    x.translate(c.width, 0); x.rotate(Math.PI / 2); x.drawImage(photo, 0, 0);
-    usePhoto(c);
-  };
+  $('turn').onclick = () => { if (photo) usePhoto(rotate(photo, 90)); };
   function toCanvas(src, w, h) {
     const k = Math.min(1, 2600 / Math.max(w, h));
     const c = el('canvas', { width: Math.round(w * k), height: Math.round(h * k) });
     c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
     return c;
   }
+  function rotate(src, deg) {
+    const a = deg * Math.PI / 180, s = Math.abs(Math.sin(a)), k = Math.abs(Math.cos(a));
+    const c = el('canvas', { width: Math.round(src.width * k + src.height * s), height: Math.round(src.width * s + src.height * k) }), x = c.getContext('2d');
+    x.fillStyle = '#777'; x.fillRect(0, 0, c.width, c.height);
+    x.translate(c.width / 2, c.height / 2); x.rotate(a); x.drawImage(src, -src.width / 2, -src.height / 2);
+    return c;
+  }
 
-  // ---------- Baca struk (OCR) ----------
-  // Ratakan pencahayaan: tiap titik dibandingkan dengan kecerahan rata-rata di sekitarnya.
-  function clean(src) {
-    const k = Math.min(2.5, Math.max(1, 1500 / src.width), 3400 / src.height);
-    const w = Math.round(src.width * k), h = Math.round(src.height * k);
+  // ---------- Baca struk (PP-OCRv6) ----------
+  // Cari kemiringan tulisan: pada sudut yang pas, baris tulisan dan sela kosongnya paling jelas terpisah.
+  function findTilt(src) {
+    const k = 560 / Math.max(src.width, src.height), w = Math.round(src.width * k), h = Math.round(src.height * k);
     const c = el('canvas', { width: w, height: h }), x = c.getContext('2d', { willReadFrequently: true });
     x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, w, h);
-    const im = x.getImageData(0, 0, w, h), d = im.data, g = new Uint8Array(w * h);
-    for (let i = 0; i < g.length; i++) g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8;
-    const I = new Float64Array((w + 1) * (h + 1));
-    for (let y = 0; y < h; y++) { let s = 0; for (let q = 0; q < w; q++) { s += g[y * w + q]; I[(y + 1) * (w + 1) + q + 1] = I[y * (w + 1) + q + 1] + s; } }
-    const R = Math.round(w / 28), mean = new Uint8Array(w * h), hist = new Array(256).fill(0);
+    const d = x.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h), I = new Float64Array((w + 1) * (h + 1));
+    for (let y = 0; y < h; y++) { let s = 0; for (let q = 0; q < w; q++) { const i = y * w + q; g[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8; s += g[i]; I[(y + 1) * (w + 1) + q + 1] = I[y * (w + 1) + q + 1] + s; } }
+    const R = 9, mean = new Float32Array(w * h), hist = new Array(256).fill(0);
     for (let y = 0; y < h; y++) for (let q = 0; q < w; q++) {
       const a = Math.max(0, q - R), b = Math.min(w, q + R + 1), t = Math.max(0, y - R), u = Math.min(h, y + R + 1);
       const m = (I[u * (w + 1) + b] - I[t * (w + 1) + b] - I[u * (w + 1) + a] + I[t * (w + 1) + a]) / ((b - a) * (u - t));
       mean[y * w + q] = m; hist[m | 0]++;
     }
-    // Latar yang jauh lebih gelap dari kertas (meja) dijadikan putih.
     let acc = 0, paper = 255;
-    for (; paper > 0; paper--) { acc += hist[paper]; if (acc > w * h * 0.15) break; }
-    const cut = paper * 0.62;
-    for (let i = 0; i < g.length; i++) {
-      const v = mean[i] < cut ? 255 : Math.max(0, Math.min(255, (g[i] / Math.max(mean[i], 1) - 0.45) * 520));
-      d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255;
-    }
-    x.putImageData(im, 0, 0);
-    return c;
+    for (; paper > 0; paper--) { acc += hist[paper]; if (acc > w * h * 0.12) break; }
+    const xs = [], ys = [];
+    for (let y = 2; y < h - 2; y++) for (let q = 2; q < w - 2; q++) { const i = y * w + q; if (mean[i] > paper * 0.68 && g[i] < mean[i] * 0.88) { xs.push(q); ys.push(y); } }
+    if (xs.length < 150) return 0;
+    const score = deg => {
+      const t = Math.tan(deg * Math.PI / 180), bins = new Float64Array(h + 2 * w);
+      for (let i = 0; i < xs.length; i++) bins[Math.round(ys[i] - xs[i] * t) + w]++;
+      let s = 0; for (let i = 1; i < bins.length; i++) s += (bins[i] - bins[i - 1]) ** 2;
+      return s;
+    };
+    let best = 0, top = score(0) * 1.03;
+    for (let a = -20; a <= 20; a += 0.5) { const s = score(a); if (s > top) { top = s; best = a; } }
+    return best;
   }
 
-  let engine = null, onProgress = () => {};
+  const BASE = new URL('vendor/', document.baseURI).href, STORE = 'split-bill-ocr-1';
+  const FILES = [['wasm', 'ort-wasm-simd-threaded.wasm', 14848852], ['det', 'model/det.onnx', 9880512], ['rec', 'model/rec.onnx', 21159378], ['dict', 'model/dict.txt', 74948]];
+  let engine = null, loaded = 0, onLoad = () => {};
+  async function getFile(path) {
+    let store = null;
+    try { store = await caches.open(STORE); const hit = await store.match(BASE + path); if (hit) return hit.arrayBuffer(); } catch (e) { store = null; }
+    const res = await fetch(BASE + path);
+    if (!res.ok) throw new Error(path + ' ' + res.status);
+    const parts = [], rd = res.body.getReader();
+    for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); loaded += value.length; onLoad(); }
+    const blob = new Blob(parts);
+    if (store) store.put(BASE + path, new Response(blob)).catch(() => {});
+    return blob.arrayBuffer();
+  }
   function getEngine() {
     if (!engine) {
+      loaded = 0;
       engine = (async () => {
-        if (!window.Tesseract) await new Promise((ok, no) => document.head.append(el('script', { src: 'vendor/tesseract.min.js', onload: ok, onerror: no })));
-        const base = new URL('vendor/', document.baseURI).href;
-        return Tesseract.createWorker(['eng', 'ind'], 1, {
-          workerPath: base + 'worker.min.js', corePath: base + 'core', langPath: base + 'lang', workerBlobURL: false,
-          logger: m => onProgress(m)
-        });
+        const files = {};
+        await Promise.all(FILES.map(async ([k, p]) => { files[k] = await getFile(p); }));
+        const w = new Worker(BASE + 'ocr-worker.js', { type: 'module' }), wait = new Map();
+        let n = 0;
+        const fail = e => { wait.forEach(q => q.no(new Error(e.message || 'Pembaca struk berhenti'))); wait.clear(); engine = null; w.terminate(); };
+        w.onerror = fail;
+        w.onmessage = ({ data }) => { const q = wait.get(data.id); wait.delete(data.id); if (q) data.error ? q.no(new Error(data.error)) : q.ok(data); };
+        const call = (m, move) => new Promise((ok, no) => { m.id = ++n; wait.set(m.id, { ok, no }); w.postMessage(m, move); });
+        try { await call({ type: 'init', base: BASE, files }, Object.values(files)); } catch (e) { w.terminate(); throw e; }
+        return async canvas => (await createImageBitmap(canvas).then(image => call({ type: 'read', image }, [image]))).boxes;
       })();
       engine.catch(() => { engine = null; });
     }
     return engine;
   }
 
-  function segments(data) {
-    const out = [];
-    (data.blocks || []).forEach(b => b.paragraphs.forEach(p => p.lines.forEach(l => {
-      const text = l.words.filter(w => w.confidence > 20).map(w => w.text).join(' ').trim();
-      if (/[A-Za-z0-9]/.test(text)) out.push({ text, x0: l.bbox.x0, x1: l.bbox.x1, y: (l.bbox.y0 + l.bbox.y1) / 2, h: l.bbox.y1 - l.bbox.y0 });
-    })));
-    return out;
-  }
-
   async function readReceipt(canvas, alive) {
-    const w = await getEngine();
-    const img = clean(canvas);
+    const read = await getEngine();
     let best = null;
-    // Coba beberapa cara baca; berhenti begitu jumlah pesanan cocok dengan total di struk.
-    for (const [psm, rotateAuto] of [['6', true], ['11', true], ['11', false], ['4', true]]) {
-      if (!alive()) return null;
-      await w.setParameters({ tessedit_pageseg_mode: psm, preserve_interword_spaces: '1', user_defined_dpi: '200' });
-      const { data } = await w.recognize(img, { rotateAuto }, { text: true, blocks: true });
-      const r = H.parseReceipt(psm === '11' ? H.joinRows(segments(data)) : data.text);
+    const attempt = async img => {
+      const boxes = await read(img);
+      const flat = boxes.filter(b => b.w > b.h * 0.8 || b.text.length < 3);
+      const r = H.parseReceipt(H.joinRows(flat.map(b => ({ text: b.text, x0: b.x, x1: b.x + b.w, y: b.y + b.h / 2, h: b.h }))));
+      r.boxes = boxes; r.img = img;
+      r.sure = boxes.reduce((a, b) => a + b.conf * b.text.length, 0) / (boxes.reduce((a, b) => a + b.text.length, 0) || 1);
       if (!best || r.score > best.score) best = r;
-      if (best.score >= 200) break;
+      return r;
+    };
+    const straight = c => { const t = findTilt(c); return Math.abs(t) >= 0.5 ? rotate(c, -t) : c; };
+    const first = await attempt(straight(canvas));
+    if (best.score >= 200 || !alive()) return best;
+
+    // Foto rebah atau terbalik: coba arah lain.
+    const long = first.boxes.filter(b => b.text.length > 3), tall = long.filter(b => b.h > b.w * 1.5).length > long.length / 2;
+    if (long.length > 2 && (tall || first.sure < 0.75)) {
+      for (const deg of tall ? [90, 270] : [180]) { await attempt(straight(rotate(canvas, deg))); if (best.score >= 200 || !alive()) return best; }
+    }
+    // Struk kecil di foto: potong ke bagian tulisannya saja, lalu perbesar.
+    const b = best.boxes.filter(q => q.conf > 0.7);
+    if (b.length > 3) {
+      const src = best.img, pad = 30;
+      const x0 = Math.max(0, Math.min(...b.map(q => q.x)) - pad), y0 = Math.max(0, Math.min(...b.map(q => q.y)) - pad);
+      const x1 = Math.min(src.width, Math.max(...b.map(q => q.x + q.w)) + pad), y1 = Math.min(src.height, Math.max(...b.map(q => q.y + q.h)) + pad);
+      const k = Math.min(3, 2200 / Math.max(x1 - x0, y1 - y0));
+      const c = el('canvas', { width: Math.round((x1 - x0) * k), height: Math.round((y1 - y0) * k) }), x = c.getContext('2d');
+      x.imageSmoothingQuality = 'high'; x.drawImage(src, x0, y0, x1 - x0, y1 - y0, 0, 0, c.width, c.height);
+      await attempt(c);
     }
     return best;
   }
@@ -280,16 +347,24 @@
     const mine = ++job, alive = () => mine === job;
     const p = $('prev'); p.width = c.width; p.height = c.height; p.getContext('2d').drawImage(c, 0, 0);
     p.hidden = false; $('after').hidden = true; $('busy').hidden = false; say('');
-    $('stat').textContent = 'Menyiapkan pembaca struk. Pertama kali agak lama karena mengunduh sekitar 8 MB.';
-    $('bar').value = 0;
-    onProgress = m => {
-      if (!alive() || m.status !== 'recognizing text') return;
-      $('stat').textContent = 'Membaca struk…'; $('bar').value = m.progress;
+    const size = FILES.reduce((a, f) => a + f[2], 0), mb = n => Math.round(n / 1048576);
+    let ready = false;
+    onLoad = () => {
+      if (!alive() || ready) return;
+      $('stat').textContent = 'Mengunduh pembaca struk, sekali saja: ' + mb(loaded) + ' dari ' + mb(size) + ' MB';
+      $('bar').value = loaded / size;
     };
+    $('stat').textContent = 'Menyiapkan pembaca struk…'; $('bar').value = 0;
+    if (loaded && loaded < size) onLoad();
     try {
+      await getEngine();
+      ready = true;
+      if (!alive()) return;
+      $('stat').textContent = 'Membaca struk…'; $('bar').removeAttribute('value');
       const r = await readReceipt(c, alive);
       if (!alive() || !r) return;
-      if (!r.items.length) say('Tidak ada pesanan yang terbaca. Coba foto lebih dekat dan terang, putar gambarnya, atau tambah pesanan sendiri di bawah.');
+      if (r.img) { p.width = r.img.width; p.height = r.img.height; p.getContext('2d').drawImage(r.img, 0, 0); }
+      if (!r.items.length) say('Tidak ada pesanan yang terbaca. Foto lebih dekat di tempat terang, atau tambah pesanan sendiri di bawah.');
       else {
         const keep = st.people;
         st = Object.assign(blank(keep), { seq: st.seq });
@@ -297,11 +372,12 @@
         FEES.forEach(f => { st[f] = plain(r[f]); });
         st.taxIncluded = r.taxIncluded;
         render();
-        if (r.score < 200) say(r.items.length + ' pesanan terbaca, tapi jumlahnya belum cocok dengan struk. Cek nama dan harganya di bawah, atau putar fotonya kalau tulisannya rebah.');
+        if (r.score >= 200) say(r.items.length + ' pesanan terbaca dan jumlahnya cocok dengan total di struk.', true);
+        else say(r.items.length + ' pesanan terbaca, tapi jumlahnya belum cocok dengan struk. Cek nama dan harganya di bawah, atau foto ulang lebih dekat.');
       }
     } catch (e) {
       console.error(e);
-      if (alive()) say('Pembaca struk gagal dimuat. Cek koneksi internet, lalu coba lagi.');
+      if (alive()) say('Pembaca struk gagal dimuat. Cek koneksi internet, lalu coba lagi. Kamu juga bisa menambah pesanan sendiri di bawah.');
     } finally {
       if (alive()) { $('busy').hidden = true; $('after').hidden = false; }
     }

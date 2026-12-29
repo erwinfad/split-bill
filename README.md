@@ -20,6 +20,8 @@ Foto dibaca di perangkat yang membukanya dan tidak dikirim ke mana pun. Nama dan
 | `index.html` | Tampilan halaman |
 | `app.js` | Kamera, pembaca foto, dan tombol-tombol |
 | `hitung.js` | Membaca teks struk dan menghitung pembagian |
-| `vendor/` | [Tesseract.js](https://github.com/naptha/tesseract.js) 7.0.0, pembaca tulisan dari gambar (lisensi Apache 2.0), dan data bahasanya |
+| `vendor/` | Pembaca tulisan dari gambar: model [PP-OCRv6 small](https://github.com/PaddlePaddle/PaddleOCR) (Apache 2.0) lewat [ppu-paddle-ocr](https://github.com/PT-Perkasa-Pilar-Utama/ppu-paddle-ocr) 6.12.0 (MIT) dan [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) 1.31.1 (MIT) |
+
+Pembaca struknya sekitar 44 MB dan diunduh sekali di tiap perangkat, saat pertama dipakai.
 
 Pembacaan struk bisa salah, jadi cek harga sebelum menagih teman.
