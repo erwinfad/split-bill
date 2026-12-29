@@ -24,7 +24,10 @@ button:disabled{opacity:.45;cursor:default}
 :focus-visible,.btn:focus-within{outline:3px solid #3b82f6;outline-offset:2px}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .btn input{position:absolute;opacity:0;width:1px;height:1px}
-input[type=text]{font:inherit;width:100%;min-height:46px;padding:8px 12px;border:1.5px solid var(--line);border-radius:10px;background:transparent;color:inherit}
+input[type=text],input[type=date]{font:inherit;width:100%;min-height:46px;padding:8px 12px;border:1.5px solid var(--line);border-radius:10px;background:transparent;color:inherit}
+.shop{display:grid;grid-template-columns:minmax(0,1fr) 11.5em;gap:12px;margin-bottom:18px;font-size:15px;color:var(--soft)}
+.shop input{margin-top:4px;color:var(--ink);font-size:17px}
+@media(max-width:480px){.shop{grid-template-columns:minmax(0,1fr)}}
 .num{text-align:right;font-variant-numeric:tabular-nums}
 #cam{position:relative;margin-top:14px}
 #cam video,#prev{display:block;width:100%;max-height:62vh;object-fit:contain;background:#0b1310;border-radius:12px}
@@ -101,6 +104,10 @@ footer{margin-top:22px;font-size:15px;color:var(--soft)}
 
 <section aria-labelledby="h-pesan">
   <h2 id="h-pesan">Pesanan</h2>
+  <div class="shop">
+    <label>Nama toko<input id="f-store" type="text" maxlength="60" autocomplete="off"></label>
+    <label>Tanggal<input id="f-date" type="date"></label>
+  </div>
   <p id="hint" class="soft"></p>
   <div id="items"></div>
   <div class="row" style="margin:4px 0 14px">
@@ -132,7 +139,7 @@ footer{margin-top:22px;font-size:15px;color:var(--soft)}
 
 <footer>Foto struk dibaca di perangkat ini dan tidak dikirim ke mana pun. Nama dan pesanan hanya tersimpan di browser ini.</footer>
 </main>
-<script src="hitung.js?v=3"></script>
-<script src="app.js?v=4"></script>
+<script src="hitung.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

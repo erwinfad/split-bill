@@ -242,7 +242,71 @@
     return r;
   }
 
-  const api = { parseAmount, allocate, resolveFee, computeSplit, joinRows, parseReceipt };
+  // ---------- Nama toko dan tanggal ----------
+  const MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  const MON = { jan: 1, feb: 2, peb: 2, mar: 3, apr: 4, mei: 5, may: 5, jun: 6, jul: 7, agu: 8, agt: 8, ags: 8, aug: 8, sep: 9, okt: 10, oct: 10, nov: 11, nop: 11, des: 12, dec: 12 };
+  const isoDate = (y, m, d) => {
+    y = +y; m = +m; d = +d;
+    if (y < 100) y += 2000;
+    if (m > 12 && d <= 12) [m, d] = [d, m];
+    const t = new Date(Date.UTC(y, m - 1, d));
+    if (y < 2000 || y > 2099 || t.getUTCMonth() !== m - 1 || t.getUTCDate() !== d) return '';
+    return y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+  };
+  function findDate(text) {
+    for (const raw of String(text).split(/\r?\n/)) {
+      if (/npwp|telp|phone|\bwa\b/i.test(raw)) continue;
+      const line = raw.replace(/\s*([\/-])\s*/g, '$1');
+      let m, r = '';
+      if ((m = line.match(/(?:^|\D)(20\d{2})[\/.-](\d{1,2})[\/.-](\d{1,2})(?!\d)/))) r = isoDate(m[1], m[2], m[3]);
+      if (!r && (m = line.match(/(?:^|[^\d.\/-])(\d{1,2})([\/.-])(\d{1,2})\2(20\d{2}|\d{2})(?![\d]|[.\/-]\d)/))) r = isoDate(m[4], m[3], m[1]);
+      if (!r && (m = line.match(/(?:^|\D)(\d{1,2})[\s.\/-]*([a-z]{3})[a-z]*[\s.,'\/-]*(20\d{2}|\d{2})(?!\d)/i)) && MON[m[2].toLowerCase()]) r = isoDate(m[3], MON[m[2].toLowerCase()], m[1]);
+      if (!r && (m = line.match(/\b([a-z]{3})[a-z]*\.?\s*(\d{1,2}),?\s*(20\d{2})(?!\d)/i)) && MON[m[1].toLowerCase()]) r = isoDate(m[3], MON[m[1].toLowerCase()], m[2]);
+      if (r) return r;
+    }
+    return '';
+  }
+  // Nama toko: baris tulisan pertama di atas struk yang bukan alamat, tanggal, atau pesanan.
+  function findStore(text) {
+    const lines = String(text).split(/\r?\n/).slice(0, 5);
+    for (const raw of lines) {
+      const line = raw.replace(/\s+/g, ' ').trim(), p = parseLine(line);
+      if (findDate(line) || RE.count.test(line) || RE.total.test(line)) return '';
+      if (/(.)\1{3,}/.test(line) || letters(line) < 3 || letters(line) < line.replace(/\s/g, '').length * 0.5) continue;
+      if (/^\W*(selamat datang|welcome|struk|receipt|nota|invoice|bill|guest check|copy|reprint|item|qty|dine\s?in|take\s?away)\b/i.test(line)) continue;
+      if (/\b(jl|jln|jalan|telp?|phone|npwp|kasir|cashier|meja|table|order|date|time|tanggal|tgl)\b/i.test(line)) return '';
+      if (p && p.grouped) return '';
+      return cleanName(line.replace(/[\s/|:-]*(?:\+62|0)\d[\d\s-]{6,}$/, ""));
+    }
+    return '';
+  }
+  const longDate = iso => { const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? +m[3] + ' ' + MONTHS[m[2] - 1] + ' ' + m[1] : ''; };
+
+  // ---------- Pesan untuk WhatsApp dan Salin ----------
+  const rupiah = n => (n < 0 ? '-' : '') + 'Rp' + String(Math.abs(n)).replace(/\B(?=(\d{3})+$)/g, '.');
+  function composeMessage(st, r) {
+    const plain = s => String(s || '').replace(/[*_~`\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const bold = s => '*' + s + '*';
+    const head = [];
+    if (plain(st.store)) head.push(bold(plain(st.store)));
+    if (longDate(st.date)) head.push(longDate(st.date));
+    head.push(bold('Total bill: ' + rupiah(r.total)));
+    const block = (name, b) => {
+      const out = [bold(name + ': ' + rupiah(b.total))], add = (k, v) => out.push('• ' + k + ': ' + rupiah(v));
+      b.items.forEach(i => add((plain(i.name) || 'Pesanan') + (i.of > 1 ? ' (dibagi ' + i.of + ')' : ''), i.amount));
+      if (b.discount) add('Diskon', -b.discount);
+      if (b.service) add('Servis', b.service);
+      if (b.tax && !st.taxIncluded) add('Pajak', b.tax);
+      if (b.other) add('Biaya lain', b.other);
+      return out.join('\n');
+    };
+    const parts = [head.join('\n')];
+    r.people.filter(b => b.items.length).forEach(b => parts.push(block(plain(b.name) || 'Tanpa nama', b)));
+    if (r.unassigned.items.length) parts.push(block('Belum ada yang bayar', r.unassigned));
+    return parts.join('\n\n');
+  }
+
+  const api = { parseAmount, allocate, resolveFee, computeSplit, joinRows, parseReceipt, findDate, findStore, composeMessage };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Hitung = api;
 })(typeof self !== 'undefined' ? self : this);

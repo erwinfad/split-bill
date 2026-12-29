@@ -4,7 +4,7 @@
   const KEY = 'split-bill-v1', FEES = ['discount', 'service', 'tax', 'other', 'total'];
   const rp = n => (n < 0 ? '-' : '') + 'Rp' + Math.abs(n).toLocaleString('id-ID');
   const plain = n => n ? n.toLocaleString('id-ID') : '';
-  const blank = people => ({ people: people || [], items: [], discount: '', service: '', tax: '', other: '', total: '', taxIncluded: false, seq: 1 });
+  const blank = people => ({ people: people || [], items: [], discount: '', service: '', tax: '', other: '', total: '', store: '', date: '', taxIncluded: false, seq: 1 });
   let st = blank();
   try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.people) && Array.isArray(s.items)) st = Object.assign(blank(), s); } catch (e) { /* data lama rusak: mulai kosong */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* mode privat */ } };
@@ -95,24 +95,11 @@
     else $('check').textContent = 'Hitungan ' + rp(r.total) + ', tapi total di struk ' + rp(want) + ' (' + (diff > 0 ? 'lebih ' : 'kurang ') + rp(Math.abs(diff)) + '). Cek lagi harga, pajak, atau pesanan yang salah terbaca.';
     const can = r.total > 0 && st.people.length > 0;
     $('copy').disabled = !can; $('wa').hidden = !can;
-    $('wa').href = 'https://wa.me/?text=' + encodeURIComponent(summary(r));
+    $('wa').href = 'https://wa.me/?text=' + encodeURIComponent(H.composeMessage(st, r));
     save();
   }
 
-  function summary(r) {
-    const out = ['Split bill, total ' + rp(r.total), ''];
-    r.people.forEach(b => {
-      out.push('*' + b.name + ': ' + rp(b.total) + '*');
-      if (b.items.length) out.push(b.items.map(i => (i.name || 'Pesanan') + (i.of > 1 ? ' (dibagi ' + i.of + ')' : '')).join(', '));
-    });
-    if (r.unassigned.items.length) out.push('Belum ada yang bayar: ' + rp(r.unassigned.total));
-    const ex = [];
-    if (r.discount) ex.push('diskon'); if (r.service) ex.push('servis'); if (r.tax) ex.push('pajak'); if (r.other) ex.push('biaya lain');
-    if (ex.length) out.push('', 'Sudah termasuk ' + ex.join(', ') + ', dibagi proporsional.');
-    return out.join('\n');
-  }
-
-  function renderFees() { FEES.forEach(f => { $('f-' + f).value = st[f]; }); $('f-incl').checked = st.taxIncluded; }
+  function renderFees() { FEES.forEach(f => { $('f-' + f).value = st[f]; }); $('f-incl').checked = st.taxIncluded; $('f-store').value = st.store; $('f-date').value = st.date; }
   function render() { renderPeople(); renderItems(); renderFees(); results(); }
 
   FEES.forEach(f => {
@@ -120,6 +107,8 @@
     i.oninput = () => { st[f] = i.value; results(); };
     i.onblur = () => { if (!/%/.test(i.value)) { st[f] = i.value = plain(H.parseAmount(i.value)); results(); } };
   });
+  $('f-store').oninput = e => { st.store = e.target.value; results(); };
+  $('f-date').onchange = e => { st.date = e.target.value; results(); };
   $('f-incl').onchange = e => { st.taxIncluded = e.target.checked; results(); };
   $('addp').onsubmit = e => {
     e.preventDefault();
@@ -143,7 +132,7 @@
     render(); scrollTo(0, 0);
   };
   $('copy').onclick = async () => {
-    const t = summary(H.computeSplit(st));
+    const t = H.composeMessage(st, H.computeSplit(st));
     let ok = true;
     try { await navigator.clipboard.writeText(t); } catch (e) {
       const a = el('textarea', { value: t }); document.body.append(a); a.select();
@@ -397,7 +386,9 @@
       const got = await read(img, hard), boxes = got.boxes;
       img = got.img;
       const flat = boxes.filter(b => b.w > b.h * 0.8 || b.text.length < 3);
-      const r = H.parseReceipt(H.joinRows(flat.map(b => ({ text: b.text, x0: b.x, x1: b.x + b.w, y: b.y + b.h / 2, h: b.h * 0.6 }))));
+      const text = H.joinRows(flat.map(b => ({ text: b.text, x0: b.x, x1: b.x + b.w, y: b.y + b.h / 2, h: b.h * 0.6 })));
+      const r = H.parseReceipt(text);
+      r.store = H.findStore(text); r.date = H.findDate(text);
       r.boxes = boxes; r.img = img;
       r.fits = r.score >= 200;
       r.score -= Math.min(20, r.items.filter(i => /^Pesanan \d+$/.test(i.name)).length * 5); // nama yang belum terbaca
@@ -451,7 +442,7 @@
         st = Object.assign(blank(keep), { seq: st.seq });
         st.items = r.items.map(i => ({ id: id(), name: i.name, qty: i.qty, price: i.price, who: [] }));
         FEES.forEach(f => { st[f] = plain(r[f]); });
-        st.taxIncluded = r.taxIncluded;
+        st.taxIncluded = r.taxIncluded; st.store = r.store; st.date = r.date;
         render();
         if (r.fits && r.score < 200) say('Jumlahnya cocok dengan total di struk, tapi ada nama pesanan yang tidak terbaca. Isi namanya di bawah.');
         else if (r.fits) say(r.items.length + ' pesanan terbaca dan jumlahnya cocok dengan total di struk.', true);
